@@ -1,0 +1,118 @@
+# SupplyWise Cursor Rules
+
+## Architecture
+
+- **Frontend:** Next.js 14 App Router, Server Components by default
+- **API:** tRPC v11 with Zod validation, type-safe end-to-end
+- **Database:** PostgreSQL + Prisma, multi-tenant with RLS
+- **Styling:** Tailwind CSS + shadcn/ui components
+- **State:** Zustand for client state, React Query (tRPC) for server state
+
+## Critical Coding Standards
+
+### TypeScript Rules
+
+- NEVER use `any` type - use `unknown` and narrow with type guards
+- All function parameters must be typed
+- Prefer `interface` over `type` for object shapes
+- Use const assertions for literal types
+
+### Naming Conventions
+
+- **Components:** PascalCase (UserDashboard.tsx)
+- **Files:** kebab-case (user-dashboard.tsx)
+- **Functions:** camelCase (getUserData)
+- **Constants:** UPPER_SNAKE_CASE (MAX_RETRY_COUNT)
+- **Database tables:** snake_case (user_settings)
+
+### Component Patterns
+
+- Server Components by default
+- Use `use client` directive only when:
+  - Using hooks (useState, useEffect, etc.)
+  - Browser APIs (localStorage, window)
+  - Event handlers (onClick, onChange)
+- Co-locate tests: component.tsx + component.test.tsx
+- Export components as named exports
+
+### Database & API
+
+- NEVER write raw SQL - use Prisma exclusively
+- All Prisma queries must include organizationId for multi-tenancy
+- Use Zod schemas for runtime validation
+- tRPC procedures must be properly typed with input/output
+
+### Error Handling
+
+- Use custom error classes (AppError, DatabaseError, etc.)
+- Always handle errors in async functions with try-catch
+- Return error objects, don't throw in API routes
+
+### Security
+
+- NEVER commit API keys or secrets
+- All environment variables must be validated with Zod
+- Use Clerk for authentication - no custom auth
+- Implement rate limiting on all public endpoints
+
+### Multi-Source Data Design
+
+- SKUs have sourceMapping JSON field: `{fynd: 'id', amazonSeller: 'id'}`
+- All data fetches must specify source explicitly
+- Inventory sync jobs run per integration
+- Deduplicate orders by `(source, externalOrderId)`
+
+### Performance
+
+- Use server components for static content
+- Implement React Suspense for async data
+- Memoize expensive calculations
+- Use database indexes on frequently queried fields
+
+### Testing Requirements
+
+- All utility functions must have unit tests
+- API routes must have integration tests
+- Critical user flows must have E2E tests (Playwright)
+- Maintain >85% coverage on core business logic
+
+### File Organization
+
+```
+apps/web/src/
+├── app/                    # Next.js app router pages
+├── components/             # React components
+│   ├── ui/                 # shadcn/ui primitives
+│   └── features/           # Business logic components
+├── lib/                    # Utilities and helpers
+├── server/                 # Server-only code
+│   ├── api/                # tRPC routers
+│   └── db/                 # Database utilities
+└── types/                  # TypeScript type definitions
+```
+
+## Integration Specifics
+
+### Fynd OMS Integration
+
+- Base URL: https://fyndkonnect.konnect.uat.fyndx1.de (sandbox)
+- Auth: x-accesstoken header
+- Rate limit: Track in Redis, respect 429 responses
+- Sync endpoints: /oms/v3/shipment (orders), /ims/v3/inventory
+
+### Amazon SP-API Integration
+
+- Use amazon-sp-api NPM package
+- Separate credentials for Seller Central vs Vendor Central
+- LWA (Login with Amazon) token refresh every 55 minutes
+- Store tokens encrypted in database
+
+## When Generating Code
+
+1. Read existing patterns in codebase first
+2. Match the established style exactly
+3. Add proper TypeScript types
+4. Include error handling
+5. Add inline comments for complex logic
+6. Generate corresponding test file
+7. Update related documentation

@@ -1,0 +1,42 @@
+# Dependencies - install fresh in container
+node_modules
+**/node_modules
+.pnpm-store
+.next
+**/.next
+
+# Git and IDE
+.git
+.gitignore
+.idea
+.vscode
+*.swp
+*.swo
+
+# Env (use .env.docker.example)
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+dist
+**/dist
+coverage
+.turbo
+
+# Python
+__pycache__
+*.py[cod]
+.venv
+venv
+*.egg-info
+
+# Misc
+*.md
+!README.md
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_aGFyZHktcmFtLTg4LmNsZXJrLmFjY291bnRzLmRldiQ
+CLERK_SECRET_KEY=sk_test_LsyeIoRt6n18WhwQeiWSCe8jhXU4cJpksb6J4WnBkY

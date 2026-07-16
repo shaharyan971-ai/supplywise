@@ -1,0 +1,10 @@
+{
+  "name": "typescript-config",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'TS config - no build'",
+    "lint": "echo 'TS config - no lint'",
+    "check-types": "echo 'TS config - no type check'"
+  }
+}

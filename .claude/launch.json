@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "/usr/local/bin/node",
+      "runtimeArgs": ["/tmp/supplywise-dev.js"],
+      "port": 3001,
+      "cwd": "/Users/gadgetzone/Documents/Supplywise/apps/web"
+    },
+    {
+      "name": "ml",
+      "runtimeExecutable": "/usr/local/bin/node",
+      "runtimeArgs": ["/Users/gadgetzone/Documents/Supplywise/apps/ml/node_modules/.bin/uvicorn", "main:app", "--reload", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

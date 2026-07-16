@@ -1,0 +1,414 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum IntegrationSource {
+  FYND_OMS
+  AMAZON_SELLER
+  AMAZON_VENDOR
+  SHOPIFY
+  WOOCOMMERCE
+}
+
+enum IntegrationStatus {
+  PENDING
+  ACTIVE
+  PAUSED
+  ERROR
+  DISCONNECTED
+}
+
+enum SyncStatus {
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILED
+}
+
+enum ABCClass {
+  A
+  B
+  C
+}
+
+enum OrderStatus {
+  CREATED
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentType {
+  COD
+  PREPAID
+  CREDIT
+}
+
+enum POStatus {
+  DRAFT
+  SUBMITTED
+  CONFIRMED
+  SHIPPED
+  RECEIVED
+  CANCELLED
+}
+
+// =============================================================================
+// Organization & Users
+// =============================================================================
+
+model Organization {
+  id                   String   @id @default(cuid())
+  name                 String
+  slug                 String   @unique
+  timezone             String   @default("UTC")
+  currency             String   @default("USD")
+  defaultLeadTimeDays  Int      @default(30)
+  fyndEnabled          Boolean  @default(false)
+  amazonSellerEnabled  Boolean  @default(false)
+  amazonVendorEnabled  Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  users          User[]
+  integrations   Integration[]
+  skus           SKU[]
+  warehouses     Warehouse[]
+  vendors        Vendor[]
+  purchaseOrders PurchaseOrder[]
+  orders         Order[]
+  demandHistory  DemandHistory[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String   @id @default(cuid())
+  clerkId        String   @unique
+  email          String
+  role           UserRole @default(MEMBER)
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("users")
+  @@index([organizationId])
+}
+
+// =============================================================================
+// Integration Configuration
+// =============================================================================
+
+model Integration {
+  id             String           @id @default(cuid())
+  organizationId String
+  source         IntegrationSource
+  status         IntegrationStatus @default(PENDING)
+  credentials    Json
+  syncInterval   Int              @default(900)
+  lastSyncAt     DateTime?
+  lastSyncStatus SyncStatus?
+  lastSyncError  String?
+  webhookUrl     String?
+  webhookSecret  String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  syncLogs      SyncLog[]
+
+  @@map("integrations")
+  @@index([organizationId])
+  @@index([organizationId, source])
+}
+
+model SyncLog {
+  id               String    @id @default(cuid())
+  integrationId    String
+  dataType         String
+  status           SyncStatus
+  recordsProcessed  Int       @default(0)
+  recordsFailed    Int       @default(0)
+  errorDetails     Json?
+  startedAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@map("sync_logs")
+  @@index([integrationId])
+  @@index([integrationId, startedAt])
+}
+
+// =============================================================================
+// SKU & Inventory
+// =============================================================================
+
+model SKU {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  internalSKU        String
+  name               String
+  description        String?
+  sourceMapping      Json
+  category           String?
+  brand              String?
+  attributes         Json?
+  abcClass           ABCClass  @default(C)
+  abcLastCalculated  DateTime?
+  costPrice          Decimal   @db.Decimal(10, 2)
+  sellingPrice       Decimal   @db.Decimal(10, 2)
+  leadTimeDays       Int
+  moq                Int       @default(1)
+  safetyStockDays    Int       @default(7)
+  targetDOH          Int       @default(30)
+  isActive           Boolean   @default(true)
+  isDiscontinued     Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventory        Inventory[]
+  orderItems        OrderItem[]
+  forecasts        Forecast[]
+  purchaseOrderItems POItem[]
+
+  @@unique([organizationId, internalSKU])
+  @@map("skus")
+  @@index([organizationId])
+  @@index([abcClass])
+
+  // GIN index on sourceMapping defined in raw SQL migration:
+  // migrations/20260626063401_add_gin_index_skus/migration.sql
+}
+
+model Warehouse {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String
+  name           String
+  sourceMapping  Json
+  address        String?
+  city           String?
+  state          String?
+  country        String?
+  postalCode     String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventory    Inventory[]
+
+  @@unique([organizationId, code])
+  @@map("warehouses")
+  @@index([organizationId])
+}
+
+model Inventory {
+  id               String             @id @default(cuid())
+  skuId            String
+  warehouseId      String
+  quantityOnHand   Int                @default(0)
+  quantityReserved  Int                @default(0)
+  quantityAvailable Int               @default(0)
+  quantityInTransit Int               @default(0)
+  daysOfInventory  Float?
+  reorderPoint     Int?
+  lastSyncSource   IntegrationSource?
+  lastSyncAt       DateTime?
+  updatedAt        DateTime           @updatedAt
+
+  sku       SKU       @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([skuId, warehouseId])
+  @@map("inventory")
+  @@index([skuId])
+  @@index([warehouseId])
+  @@index([quantityAvailable])
+}
+
+// =============================================================================
+// Orders & Sales
+// =============================================================================
+
+model Order {
+  id                String      @id @default(cuid())
+  organizationId    String
+  source            IntegrationSource
+  externalOrderId   String
+  externalShipmentId String?
+  orderNumber       String
+  orderDate         DateTime
+  channel           String
+  customerId        String?
+  customerEmail     String?
+  customerName      String?
+  warehouseId       String?
+  shippingAddress   Json?
+  totalAmount       Decimal     @db.Decimal(10, 2)
+  currency          String      @default("USD")
+  paymentType       PaymentType
+  orderStatus       OrderStatus
+  fulfillmentType   String?
+  awbNumber         String?
+  courierName       String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items        OrderItem[]
+
+  @@unique([organizationId, source, externalOrderId])
+  @@map("orders")
+  @@index([organizationId])
+  @@index([orderStatus])
+  @@index([orderDate])
+}
+
+model OrderItem {
+  id         String  @id @default(cuid())
+  orderId    String
+  skuId      String
+  quantity   Int
+  unitPrice  Decimal @db.Decimal(10, 2)
+  totalPrice Decimal @db.Decimal(10, 2)
+  status     String?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku   SKU   @relation(fields: [skuId], references: [id])
+
+  @@map("order_items")
+  @@index([orderId])
+  @@index([skuId])
+}
+
+// =============================================================================
+// Forecasting & Analytics
+// =============================================================================
+
+model Forecast {
+  id             String   @id @default(cuid())
+  organizationId String
+  skuId          String
+  warehouseId    String?
+  forecastDate   DateTime
+  horizon        Int
+  predictedDemand Float
+  lowerBound     Float
+  upperBound     Float
+  confidence     Float
+  modelType      String
+  modelVersion   String
+  features       Json?
+  actualDemand   Float?
+  mape           Float?
+  generatedAt    DateTime @default(now())
+
+  sku SKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([skuId, warehouseId, forecastDate, horizon])
+  @@map("forecasts")
+  @@index([skuId])
+  @@index([forecastDate])
+}
+
+model DemandHistory {
+  id                String   @id @default(cuid())
+  organizationId    String
+  skuId             String
+  warehouseId       String?
+  date              DateTime
+  salesQuantity    Int      @default(0)
+  returnQuantity   Int      @default(0)
+  stockoutHours     Float    @default(0)
+  estimatedLostSales Int    @default(0)
+  wasPromotion      Boolean  @default(false)
+  wasHoliday        Boolean  @default(false)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([skuId, warehouseId, date])
+  @@map("demand_history")
+  @@index([skuId])
+  @@index([date])
+}
+
+// =============================================================================
+// Vendor & Purchase Orders (Phase 3)
+// =============================================================================
+
+model Vendor {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  contactEmail   String?
+  contactPhone   String?
+  address        String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseOrders  PurchaseOrder[]
+
+  @@map("vendors")
+  @@index([organizationId])
+}
+
+model PurchaseOrder {
+  id             String   @id @default(cuid())
+  organizationId String
+  vendorId       String
+  status         POStatus @default(DRAFT)
+  orderDate      DateTime
+  expectedDate   DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vendor       Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  items        POItem[]
+
+  @@map("purchase_orders")
+  @@index([organizationId])
+  @@index([vendorId])
+}
+
+model POItem {
+  id              String  @id @default(cuid())
+  purchaseOrderId String
+  skuId           String
+  quantity        Int
+  unitPrice       Decimal @db.Decimal(10, 2)
+  totalPrice      Decimal @db.Decimal(10, 2)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  sku           SKU           @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@map("po_items")
+  @@index([purchaseOrderId])
+  @@index([skuId])
+}

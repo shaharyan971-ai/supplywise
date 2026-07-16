@@ -1,0 +1,547 @@
+ Strategic Foundation
+
+Multi-source architecture designed for Fynd OMS + Amazon Seller Central + Amazon Vendor Central
+Database schema optimized for multi-tenant, multi-source data with proper deduplication
+Complete tech stack with version specifications and rationale
+
+🏗️ Database Design Highlights
+Multi-Source SKU Mapping:
+typescript// SKUs have sourceMapping JSON field for flexibility
+{
+  internalSKU: "SW-12345",
+  sourceMapping: {
+    fynd: "FYND-SKU-789",
+    amazonSeller: "ASIN-B08XYZ",
+    amazonVendor: "VP-SKU-456"
+  }
+}
+Order Deduplication:
+
+Unique constraint: (organizationId, source, externalOrderId)
+Prevents duplicate orders from webhook + polling
+
+Integration Tracking:
+
+Every data fetch tagged with source
+Sync logs per integration
+Credential encryption built-in
+
+⚡ Phase 0: Foundation (Days 1-4)
+Cursor Tasks with Exact Instructions:
+
+Initialize Turborepo monorepo with apps/ and packages/ structure
+Create .cursorrules - teaches Cursor about SupplyWise patterns
+Complete Prisma schema - all 15+ models with multi-tenant RLS
+Environment validation using Zod schemas
+CI/CD pipeline with GitHub Actions
+
+📊 Fynd OMS Integration Strategy
+Based on the API documentation you provided:
+Data Sources from Fynd:
+
+Orders: /oms/v3/shipment (GET with status filters)
+Inventory: /ims/v3/inventory (PUT for updates)
+Returns: GET orders with orderStatus=RETURN_DELIVERED
+Catalog: /v3/catalog/* endpoints
+
+Sync Architecture:
+typescript// Hybrid webhook + polling approach
+- Webhook: Real-time order notifications
+- Poll: Every 15 mins for inventory delta
+- Retry logic: Exponential backoff with 3 attempts
+- Rate limiting: Track in Redis, respect 429s
+Critical Data Flows:
+
+Order → Demand Signal: Fynd orders create OrderItem records that feed demand history
+Inventory Delta: Fynd inventory updates reconciled with internal forecasts
+Returns Impact: Return quantities adjust demand calculations
+
+🔐 Amazon SP-API Integration
+Two Separate Integrations:
+Seller Central (SP-API):
+
+Orders, FBA inventory, shipments
+Real-time notifications via EventBridge
+Token refresh every 55 minutes (LWA)
+
+Vendor Central (SP-API):
+
+Purchase orders from Amazon
+Shipment ASNs, payments
+2-hour polling intervals
+
+Database Design for Amazon:
+typescript// Integration credentials (encrypted)
+{
+  source: "AMAZON_SELLER",
+  credentials: {
+    refreshToken: "encrypted_token",
+    region: "us-east-1",
+    marketplaceId: "ATVPDKIKX0DER"
+  }
+}
+
+// Warehouse mapping for FBA
+{
+  code: "FBA-PHX5",
+  sourceMapping: {
+    amazonFBA: "PHX5",
+    fynd: null
+  }
+}
+🧪 Testing Strategy (>85% Coverage)
+Test Pyramid Approach:
+Unit Tests (Vitest):
+
+Forecast calculations (MAPE, ROP, DOH)
+ABC classification algorithm
+Data transformation utilities
+
+Integration Tests:
+
+Fynd API sync accuracy (>99.5%)
+Amazon token refresh flow
+Order deduplication logic
+Multi-source inventory reconciliation
+
+E2E Tests (Playwright):
+
+Complete onboarding flow
+Fynd integration setup
+View forecast dashboard
+Generate purchase order
+Amazon Seller Central connection
+
+Critical Test Cases:
+typescript// Test: Fynd order sync doesn't create duplicates
+describe('Fynd Order Sync', () => {
+  it('deduplicates orders from webhook + polling', async () => {
+    // Webhook receives order ID 123
+    // Poll also returns order ID 123
+    // Result: Only 1 order in database
+  });
+});
+
+// Test: Multi-source inventory doesn't conflict
+describe('Inventory Delta', () => {
+  it('handles updates from Fynd + Amazon for same SKU', async () => {
+    // Fynd reports 100 units at WH1
+    // Amazon FBA reports 50 units at FBA-PHX5
+    // Result: Both stored separately, aggregated correctly
+  });
+});
+```
+
+### **🚀 Cursor AI Execution Workflow**
+
+**For Every Feature:**
+1. Read `.cursorrules` context
+2. Generate tests first (TDD)
+3. Implement following established patterns
+4. Ensure type safety (no `any` types)
+5. Add error handling
+6. Run full test suite
+7. Update documentation
+
+**Example Cursor Instruction:**
+```
+⚡ CURSOR TASK 1.3: Implement Fynd Order Sync
+
+REQUIREMENTS:
+- Create tRPC procedure: `integration.fynd.syncOrders`
+- Input: organizationId, dateRange (optional)
+- Fetch orders from Fynd API using credentials from DB
+- Map Fynd order structure to internal Order model
+- Handle deduplication using (source, externalOrderId)
+- Create OrderItems for each line item
+- Update inventory reserved quantities
+- Log sync in SyncLog table
+
+TESTS TO GENERATE:
+- Unit: Order status mapping (Fynd → SupplyWise)
+- Integration: Full sync with mock Fynd API
+- Integration: Deduplication when order exists
+- E2E: User initiates manual sync from UI
+
+DELIVERABLES:
+1. apps/web/src/server/api/routers/integration/fynd.ts
+2. apps/web/src/server/api/routers/integration/fynd.test.ts
+3. packages/types/src/fynd.ts (type definitions)
+4. apps/web/tests/e2e/fynd-sync.spec.ts
+```
+
+### **📈 Success Metrics by Phase**
+
+| Phase | Key Metric | Target | Validation |
+|-------|------------|--------|------------|
+| Phase 0 | Build Speed | <30s full rebuild | `pnpm build` |
+| Phase 1 | Sync Accuracy | >99.5% | Compare with source APIs |
+| Phase 2 | Forecast MAPE | <15% for Class A | Backtest 90 days |
+| Phase 3 | PO Generation | <2 min | Time from click to PDF |
+
+### **🔄 Data Flow Architecture**
+```
+┌─────────────┐     ┌──────────────┐     ┌─────────────┐
+│  Fynd OMS   │────▶│  SupplyWise  │◀────│ Amazon SP   │
+│             │     │              │     │  Seller/    │
+│ - Orders    │     │ - Forecasts  │     │  Vendor     │
+│ - Inventory │     │ - POs        │     │             │
+│ - Returns   │     │ - Analytics  │     │ - Orders    │
+└─────────────┘     └──────────────┘     │ - Inventory │
+                           │              └─────────────┘
+                           ▼
+                    ┌──────────────┐
+                    │  PostgreSQL  │
+                    │  Multi-tenant│
+                    │  RLS enabled │
+                    └──────────────┘
+The document provides exact Cursor AI instructions for building the complete system with proper multi-source integration, comprehensive testing, and production-grade architecture optimized for AI-assisted development velocity.
+
+
+SUPPLYWISE
+CURSOR AI EXECUTION PLAN
+Technical Architecture & Phase-Level Implementation Guide
+AI-Powered Inventory Intelligence Platform
+Integrated with Fynd OMS & Amazon SP-API
+TECHNICAL ARCHITECT'S DIRECTIVE
+For Cursor AI Plan Mode Execution
+EXECUTIVE DIRECTIVE
+This document serves as the complete technical blueprint for building
+SupplyWise using Cursor AI's Plan Mode. Every instruction is optimized
+for AI-assisted development with maximum automation, minimal
+context switching, and zero ambiguity.
+SupplyWise is an AI-powered inventory optimization platform that eliminates stockouts and
+overstock through predictive intelligence. It integrates real-time data from Fynd OMS
+(marketplace orders, inventory, returns) and Amazon SP-API (Seller Central + Vendor
+Central) to provide unified demand forecasting, automated purchase order generation, and
+multi-location inventory optimization.
+Critical Success Metrics
+Metric Target Timeline
+Development Speed 3-5x faster than manual
+coding
+Continuous
+Forecast Accuracy (MAPE) <15% for Class A SKUs Phase 2 (Week 12)
+Test Coverage >85% for critical paths All phases
+API Response Time <200ms (p95) Phase 1 onwards
+Data Sync Accuracy >99.5% with source systems Phase 1 onwards
+SYSTEM ARCHITECTURE OVERVIEW
+Technology Stack
+Layer Technology Version/Config
+Frontend Next.js, React 18, TypeScript Next.js 14.1+, App Router,
+Server Components
+API Layer tRPC v11, Zod validation End-to-end type safety,
+automatic API client gen
+Database PostgreSQL 16, Prisma ORM Multi-tenant RLS, connection
+pooling (PgBouncer)
+Cache Redis 7.2 (Upstash) Session store, API cache, rate
+limiting, job queue
+ML/Forecasting Python 3.11, FastAPI, Prophet Microservice architecture,
+async job processing
+Queue/Jobs BullMQ, Inngest Data sync, forecast gen,
+webhooks, scheduled tasks
+Auth Clerk Multi-tenant, SSO-ready, RBAC,
+webhook support
+UI Components Tailwind CSS, shadcn/ui,
+Recharts
+Accessible, themeable, mobileresponsive
+Testing Vitest, Playwright, MSW Unit, integration, E2E, API
+mocking
+Deployment Vercel, Railway, Supabase Auto-preview, instant rollback,
+edge functions
+Integration Architecture
+Data Source Integration Strategy
+Source Data Types Sync Strategy
+Fynd OMS API Orders, Inventory, Returns,
+Catalog, Pricing
+Webhook + Poll hybrid (15min
+intervals)
+Amazon SP-API Seller Central: Orders,
+Inventory, FBA shipments
+Real-time notifications +
+scheduled sync (1hr)
+Amazon Vendor Purchase Orders, Shipments,
+Payments, Inventory
+Scheduled polling (2hr
+intervals)
+DATABASE SCHEMA DESIGN
+The database schema is optimized for multi-tenant architecture with support for
+multiple data sources (Fynd, Amazon Seller, Amazon Vendor). All tables include
+organization_id for tenant isolation with Row-Level Security (RLS).
+Core Schema Structure
+Prisma Schema - Organizations & Users
+// File: packages/database/prisma/schema.prisma model Organization { id String @id
+@default(cuid()) name String slug String @unique timezone String
+@default("UTC") currency String @default("USD") defaultLeadTimeDays Int @default(30)
+// Multi-source support flags fyndEnabled Boolean @default(false) amazonSellerEnabled
+Boolean @default(false) amazonVendorEnabled Boolean @default(false) createdAt
+DateTime @default(now()) updatedAt DateTime @updatedAt users User[]
+integrations Integration[] skus SKU[] warehouses Warehouse[] vendors
+Vendor[] purchaseOrders PurchaseOrder[] @@map("organizations") } model User { id
+String @id @default(cuid()) clerkId String @unique // Clerk user ID email String role
+UserRole @default(MEMBER) organizationId String organization Organization @relation(fields:
+[organizationId], references: [id], onDelete: Cascade) createdAt DateTime @default(now())
+updatedAt DateTime @updatedAt @@map("users") @@index([organizationId]) } enum
+UserRole { OWNER ADMIN MEMBER VIEWER }
+Integration Configuration Schema
+model Integration { id String @id @default(cuid()) organizationId String organization
+Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade) source
+IntegrationSource status IntegrationStatus @default(PENDING) // Encrypted credentials
+(using @prisma/client-extensions for encryption) credentials Json // Varies by source // Sync
+configuration syncInterval Int @default(900) // seconds lastSyncAt DateTime?
+lastSyncStatus SyncStatus? lastSyncError String? webhookUrl String? webhookSecret
+String? createdAt DateTime @default(now()) updatedAt DateTime @updatedAt
+syncLogs SyncLog[] @@map("integrations") @@index([organizationId]) @@index([source]) }
+enum IntegrationSource { FYND_OMS AMAZON_SELLER // Seller Central (SP-API)
+AMAZON_VENDOR // Vendor Central (SP-API) SHOPIFY WOOCOMMERCE } enum
+IntegrationStatus { PENDING ACTIVE PAUSED ERROR DISCONNECTED } enum SyncStatus
+{ SUCCESS PARTIAL_SUCCESS FAILED } model SyncLog { id String @id @default(cuid())
+integrationId String integration Integration @relation(fields: [integrationId], references: [id],
+onDelete: Cascade) dataType String // orders, inventory, returns, etc. status SyncStatus
+recordsProcessed Int @default(0) recordsFailed Int @default(0) errorDetails Json?
+startedAt DateTime @default(now()) completedAt DateTime? @@map("sync_logs")
+@@index([integrationId]) @@index([startedAt]) }
+SKU & Inventory Schema (Multi-Source Design)
+model SKU { id String @id @default(cuid()) organizationId String organization
+Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade) // Universal
+identifiers internalSKU String // Master SKU in SupplyWise name String description
+String? // Source system mappings (JSON for flexibility) sourceMapping Json // {fynd: 'F123',
+amazonSeller: 'AS456', amazonVendor: 'AV789'} // Product attributes category String?
+brand String? attributes Json? // {color, size, material, etc.} // Classification abcClass
+ABCClass @default(C) abcLastCalculated DateTime? // Pricing costPrice Decimal
+@db.Decimal(10, 2) sellingPrice Decimal @db.Decimal(10, 2) // Inventory planning parameters
+leadTimeDays Int moq Int @default(1) safetyStockDays Int @default(7) targetDOH
+Int @default(30) isActive Boolean @default(true) isDiscontinued Boolean
+@default(false) createdAt DateTime @default(now()) updatedAt DateTime @updatedAt
+inventory Inventory[] orderItems OrderItem[] forecasts Forecast[]
+purchaseOrderItems POItem[] @@unique([organizationId, internalSKU]) @@map("skus")
+@@index([organizationId]) @@index([abcClass]) } enum ABCClass { A // Top 50% revenue B //
+Next 30% revenue C // Bottom 20% revenue } model Warehouse { id String @id
+@default(cuid()) organizationId String organization Organization @relation(fields:
+[organizationId], references: [id], onDelete: Cascade) code String name String //
+Source system mappings sourceMapping Json // {fynd: 'locationId123', amazonFBA:
+'warehouseXYZ'} address String? city String? state String? country
+String? postalCode String? isActive Boolean @default(true) createdAt DateTime
+@default(now()) updatedAt DateTime @updatedAt inventory Inventory[]
+@@unique([organizationId, code]) @@map("warehouses") @@index([organizationId]) } model
+Inventory { id String @id @default(cuid()) organizationId String skuId String sku
+SKU @relation(fields: [skuId], references: [id], onDelete: Cascade) warehouseId String
+warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade) //
+Current quantities quantityOnHand Int @default(0) quantityReserved Int @default(0)
+quantityAvailable Int @default(0) // onHand - reserved quantityInTransit Int @default(0) //
+Calculated metrics (updated via background job) daysOfInventory Float? // Current inventory /
+DRR reorderPoint Int? // Source tracking lastSyncSource IntegrationSource? lastSyncAt
+DateTime? updatedAt DateTime @updatedAt @@unique([skuId, warehouseId])
+@@map("inventory") @@index([skuId]) @@index([warehouseId]) @@index([quantityAvailable]) }
+Order & Sales Schema (Multi-Source)
+model Order { id String @id @default(cuid()) organizationId String // Source
+tracking source IntegrationSource externalOrderId String // Order ID from source
+system externalShipmentId String? // Shipment ID (for Fynd) // Order details orderNumber
+String orderDate DateTime channel String // ECOMM, FYND, Amazon, etc. //
+Customer info customerId String? customerEmail String? customerName String? //
+Shipping warehouseId String? shippingAddress Json // Financial totalAmount
+Decimal @db.Decimal(10, 2) currency String @default("USD") paymentType
+PaymentType // Status orderStatus OrderStatus fulfillmentType String? // marketplace,
+self-ship, FBA // Tracking awbNumber String? courierName String? createdAt
+DateTime @default(now()) updatedAt DateTime @updatedAt items OrderItem[]
+@@unique([organizationId, source, externalOrderId]) @@map("orders")
+@@index([organizationId]) @@index([orderStatus]) @@index([orderDate]) } enum OrderStatus
+{ CREATED CONFIRMED PROCESSING SHIPPED DELIVERED CANCELLED RETURNED } enum
+PaymentType { COD PREPAID CREDIT } model OrderItem { id String @id
+@default(cuid()) orderId String order Order @relation(fields: [orderId], references:
+[id], onDelete: Cascade) skuId String sku SKU @relation(fields: [skuId],
+references: [id]) quantity Int unitPrice Decimal @db.Decimal(10, 2) totalPrice
+Decimal @db.Decimal(10, 2) status String? // Item-level status if different from order
+@@map("order_items") @@index([orderId]) @@index([skuId]) }
+Forecasting & Analytics Schema
+model Forecast { id String @id @default(cuid()) organizationId String skuId
+String sku SKU @relation(fields: [skuId], references: [id], onDelete: Cascade)
+warehouseId String? // null = aggregate forecast // Forecast period forecastDate
+DateTime // Date being forecasted horizon Int // Days ahead (7, 30, 60, 90) //
+Predictions predictedDemand Float lowerBound Float // 95% confidence interval
+upperBound Float confidence Float // 0-1 score // Model metadata modelType
+String // prophet, arima, ensemble modelVersion String features Json? // Features
+used in prediction // Accuracy tracking actualDemand Float? mape Float? // Mean
+Absolute Percentage Error generatedAt DateTime @default(now()) @@unique([skuId,
+warehouseId, forecastDate, horizon]) @@map("forecasts") @@index([skuId])
+@@index([forecastDate]) } model DemandHistory { id String @id @default(cuid())
+organizationId String skuId String warehouseId String? date DateTime //
+Actual demand salesQuantity Int @default(0) returnQuantity Int @default(0) // Lost
+sales (stockout impact) stockoutHours Float @default(0) estimatedLostSales Int @default(0)
+// Context wasPromotion Boolean @default(false) wasHoliday Boolean @default(false)
+@@unique([skuId, warehouseId, date]) @@map("demand_history") @@index([skuId])
+@@index([date]) }
+PHASE 0: FOUNDATION
+Duration: 3-4 days | Goal: Production-ready infrastructure with CI/CD, type safety,
+and testing framework
+CURSOR AI EXECUTION INSTRUCTIONS
+Day 1: Monorepo Setup & Core Infrastructure
+⚡ CURSOR TASK 0.1: Initialize Turborepo Monorepo
+# Execute in terminal npx create-turbo@latest supplywise cd supplywise # Project structure: #
+supplywise/ # ├── apps/ # │ ├── web/ # Next.js frontend # │ ├── api/ # tRPC API
+server (optional separate) # │ └── ml/ # Python FastAPI service # ├── packages/ # │ ├──
+database/ # Prisma schema & client # │ ├── ui/ # shadcn/ui components # │ ├──
+types/ # Shared TypeScript types # │ ├── config/ # Shared configs (ESLint, TS, Tailwind)
+# │ └── utils/ # Shared utilities # ├── .cursorrules # Cursor AI context # └── turbo.json
+# Monorepo pipeline config # AI INSTRUCTIONS FOR CURSOR: # 1. Create the exact folder structure
+above # 2. Set up package.json in each workspace with proper names # 3. Configure turbo.json with
+build pipeline: # - database:generate runs before all builds # - ui builds before web # - Proper
+caching for all tasks
+⚡ CURSOR TASK 0.2: Create .cursorrules File
+# File: .cursorrules # This file teaches Cursor about SupplyWise patterns # SUPPLYWISE CURSOR RULES ##
+Architecture - Frontend: Next.js 14 App Router, Server Components by default - API: tRPC v11 with Zod
+validation, type-safe end-to-end - Database: PostgreSQL + Prisma, multi-tenant with RLS - Styling: Tailwind CSS +
+shadcn/ui components - State: Zustand for client state, React Query (tRPC) for server state ## Critical Coding
+Standards ### TypeScript Rules - NEVER use 'any' type - use 'unknown' and narrow with type guards - All
+function parameters must be typed - Prefer interface over type for object shapes - Use const assertions for
+literal types ### Naming Conventions - Components: PascalCase (UserDashboard.tsx) - Files: kebab-case (userdashboard.tsx) - Functions: camelCase (getUserData) - Constants: UPPER_SNAKE_CASE (MAX_RETRY_COUNT) -
+Database tables: snake_case (user_settings) ### Component Patterns - Server Components by default - Use
+'use client' directive only when: * Using hooks (useState, useEffect, etc.) * Browser APIs (localStorage, window)
+* Event handlers (onClick, onChange) - Co-locate tests: component.tsx + component.test.tsx - Export
+components as named exports ### Database & API - NEVER write raw SQL - use Prisma exclusively - All Prisma
+queries must include organizationId for multi-tenancy - Use Zod schemas for runtime validation - tRPC
+procedures must be properly typed with input/output ### Error Handling - Use custom error classes
+(AppError, DatabaseError, etc.) - Always handle errors in async functions with try-catch - Return error objects,
+don't throw in API routes ### Security - NEVER commit API keys or secrets - All environment variables must be
+validated with Zod - Use Clerk for authentication - no custom auth - Implement rate limiting on all public
+endpoints ### Multi-Source Data Design - SKUs have sourceMapping JSON field: {fynd: 'id', amazonSeller: 'id'} -
+All data fetches must specify source explicitly - Inventory sync jobs run per integration - Deduplicate orders by
+(source, externalOrderId) ### Performance - Use server components for static content - Implement React
+Suspense for async data - Memoize expensive calculations - Use database indexes on frequently queried fields
+### Testing Requirements - All utility functions must have unit tests - API routes must have integration tests -
+Critical user flows must have E2E tests (Playwright) - Maintain >85% coverage on core business logic ### File
+Organization apps/web/src/ ├── app/ # Next.js app router pages ├── components/ # React
+components │ ├── ui/ # shadcn/ui primitives │ └── features/ # Business logic components ├──
+lib/ # Utilities and helpers ├── server/ # Server-only code │ ├── api/ # tRPC routers │
+└── db/ # Database utilities └── types/ # TypeScript type definitions ## Integration Specifics
+### Fynd OMS Integration - Base URL: https://fyndkonnect.konnect.uat.fyndx1.de (sandbox) - Auth: x-accesstoken header - Rate limit: Track in Redis, respect 429 responses - Sync endpoints: /oms/v3/shipment (orders),
+/ims/v3/inventory ### Amazon SP-API Integration - Use amazon-sp-api NPM package - Separate credentials for
+Seller Central vs Vendor Central - LWA (Login with Amazon) token refresh every 55 minutes - Store tokens
+encrypted in database ## When Generating Code 1. Read existing patterns in codebase first 2. Match the
+established style exactly 3. Add proper TypeScript types 4. Include error handling 5. Add inline comments for
+complex logic 6. Generate corresponding test file 7. Update related documentation
+Day 2: Database Setup & Type Generation
+⚡ CURSOR TASK 0.3: Complete Prisma Schema
+CURSOR INSTRUCTION: Generate the complete Prisma schema in
+packages/database/prisma/schema.prisma. Include ALL models shown in the
+Database Schema Design section above. Critical requirements:
+● Multi-tenant: Every model except Organization must have organizationId
+● Indexes: Add @@index on all foreign keys and frequently queried fields
+● Unique constraints: Enforce (organizationId, source, externalId) for external entities
+● Json fields: Use for flexible data (sourceMapping, credentials, attributes)
+● Cascade deletes: Organization deletion cascades to all child records
+● Timestamps: All models need createdAt and updatedAt
+⚡ CURSOR TASK 0.4: Environment Variables & Config
+# File: apps/web/.env.example # Database
+DATABASE_URL="postgresql://user:password@localhost:5432/supplywise_dev"
+DIRECT_URL="postgresql://user:password@localhost:5432/supplywise_dev" # For migrations #
+Redis REDIS_URL="redis://localhost:6379" # Clerk Auth NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=""
+CLERK_SECRET_KEY="" CLERK_WEBHOOK_SECRET="" # Fynd OMS (Sandbox)
+FYND_API_URL="https://fyndkonnect.konnect.uat.fyndx1.de" FYND_WEBHOOK_SECRET="" #
+Amazon SP-API AMAZON_SP_API_REGION="us-east-1" AMAZON_LWA_CLIENT_ID=""
+AMAZON_LWA_CLIENT_SECRET="" # ML Service ML_SERVICE_URL="http://localhost:8000"
+ML_SERVICE_API_KEY="" # Feature Flags NEXT_PUBLIC_ENABLE_ML_FORECASTING="false" #
+Monitoring SENTRY_DSN="" NEXT_PUBLIC_SENTRY_DSN="" # CURSOR INSTRUCTIONS: # 1. Create
+env validation using @t3-oss/env-nextjs # 2. File: apps/web/src/env.mjs # 3. Validate all env vars with
+Zod schemas # 4. Separate client vs server env vars # 5. Throw clear errors if required vars missing
+PHASE SUMMARY & TESTING STRATEGY
+Complete Phase Breakdown
+Phase Key Deliverables Critical Tests Success Criteria
+Phase 0
+(Days 1-4)
+Monorepo, DB
+schema, Auth, CI/CD,
+Design system
+DB migrations work,
+Type generation, Auth
+flow, Build pipeline
+All packages build, Tests
+pass, Can deploy to
+staging
+Phase 1
+(Weeks 1-3)
+Fynd integration,
+Inventory
+dashboard, Amazon
+SP-API (Seller)
+Fynd order sync
+accuracy >99%, Data
+deduplication, Real-time
+updates
+3 beta users, 1000+
+SKUs synced, <2s
+dashboard load
+Phase 2
+(Weeks 4-8)
+ML forecasting, ABC
+classification,
+Reorder
+recommendations
+Forecast MAPE <15%,
+Model backtesting,
+Seasonality detection
+Users trust 70%+
+recommendations, 30%
+stockout reduction
+Phase 3
+(Weeks 9-
+12)
+Auto PO generation,
+Vendor
+management,
+Approval workflows
+PO PDF generation,
+Email notifications,
+Approval routing
+80% POs via platform,
+<2min creation time
+COMPREHENSIVE TESTING STRATEGY
+Test Coverage Requirements
+Every feature must have tests at three levels: Unit (business logic), Integration
+(API/DB), and E2E (user workflows). Critical paths require >85% coverage.
+CURSOR TEST GENERATION INSTRUCTIONS
+# For every feature implemented, Cursor must generate: # 1. UNIT TESTS (Vitest) # File: *.test.ts
+alongside source file # Test: Pure functions, utilities, calculations # Example: calculateReorderPoint(),
+classifyABC(), formatCurrency() # 2. INTEGRATION TESTS (Vitest + MSW) # File:
+apps/web/src/server/api/__tests__/*.integration.test.ts # Test: tRPC procedures, database queries,
+external API calls # Mock: External APIs (Fynd, Amazon), use test database # 3. E2E TESTS
+(Playwright) # File: apps/web/tests/e2e/*.spec.ts # Test: Complete user workflows # Examples: # -
+user-signup-onboarding.spec.ts # - fynd-integration-setup.spec.ts # - create-purchaseorder.spec.ts # - view-forecast-dashboard.spec.ts # CURSOR INSTRUCTIONS FOR TEST
+GENERATION: # When implementing feature X: # 1. Generate unit tests first (TDD approach) # 2.
+Write implementation # 3. Generate integration tests # 4. For critical features, add E2E test # 5. All
+tests must pass before marking task complete
+Critical Test Cases by Phase
+Phase 1: Data Integration Tests
+Phase 2: Forecasting Accuracy Tests
+Test Execution Commands
+# Unit tests (fast, run on every save) pnpm test # Unit tests with coverage pnpm test:coverage #
+Integration tests (use test DB) pnpm test:integration # E2E tests (headless) pnpm test:e2e # E2E
+tests (headed, for debugging) pnpm test:e2e:ui # All tests (CI pipeline) pnpm test:all # Specific test
+file pnpm test forecast.test.ts # Watch mode (TDD) pnpm test:watch
+EXECUTION CHECKLIST
+Dependency Installation: Use Docker Desktop. Run ./setup-docker.sh or docker compose up -d --build. All deps (PostgreSQL, Redis, Node, pnpm) install in containers. See DOCKER_SETUP.md.
+Before Starting Any Phase
+● ✓ Read .cursorrules file completely
+● ✓ Understand existing code patterns
+● ✓ Check for reusable components/utils
+● ✓ Verify database schema is up to date
+● ✓ Run all existing tests - must pass
+For Each Task
+● ✓ Write tests first (TDD)
+● ✓ Implement feature following .cursorrules
+● ✓ Ensure all tests pass
+● ✓ Run type checking (tsc --noEmit)
+● ✓ Run linter (eslint)
+● ✓ Check bundle size impact
+● ✓ Update documentation
+● ✓ Create PR with clear description
+Phase Completion Criteria
+● ✓ All tasks completed
+● ✓ Test coverage >85% for new code
+● ✓ No TypeScript errors
+● ✓ No console errors in browser
+● ✓ Performance metrics met
+● ✓ Security review passed
+● ✓ Deployed to staging successfully
+● ✓ Stakeholder demo completed
+BUILD WITH VELOCITY. TEST WITH RIGOR. SHIP WITH CONFIDENCE.
+Let Cursor AI accelerate execution while maintaining engineering excellenc
